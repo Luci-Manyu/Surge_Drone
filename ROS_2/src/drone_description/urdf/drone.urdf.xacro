@@ -78,7 +78,7 @@
   <!-- ===================== base / electronics stack ===================== -->
   <link name="base_link">
     <xacro:dummy_inertial/>
-    <!-- middle layer: central deck (Jetson + PDB area) -->
+    <!-- middle layer: central deck (Raspberry Pi + PDB area) -->
     <visual>
       <origin xyz="0 0 0" rpy="0 0 0"/>
       <geometry><box size="${body_len} ${body_wid} ${deck_th}"/></geometry>
@@ -100,17 +100,17 @@
     <origin xyz="0 0 0.035" rpy="0 0 0"/>
   </joint>
 
-  <!-- MIDDLE LAYER: Jetson companion computer -->
-  <link name="jetson">
+  <!-- MIDDLE LAYER: Raspberry Pi 4 companion computer -->
+  <link name="raspberry_pi">
     <xacro:dummy_inertial/>
     <visual>
       <origin xyz="0 0 0" rpy="0 0 0"/>
-      <geometry><box size="0.10 0.08 0.025"/></geometry>
+      <geometry><box size="0.085 0.056 0.020"/></geometry>
       <material name="green_jp"/>
     </visual>
   </link>
-  <joint name="jetson_joint" type="fixed">
-    <parent link="base_link"/><child link="jetson"/>
+  <joint name="raspberry_pi_joint" type="fixed">
+    <parent link="base_link"/><child link="raspberry_pi"/>
     <origin xyz="-0.02 0 0.014" rpy="0 0 0"/>
   </joint>
 
@@ -134,12 +134,12 @@
   <xacro:arm name="arm_bl" angle="3.9270"/>
   <xacro:arm name="arm_br" angle="5.4978"/>
 
-  <!-- ===================== FRONT SENSOR: RealSense on boom ===================== -->
+  <!-- ===================== FRONT SENSOR: Monocular RPi Camera on boom ===================== -->
   <link name="camera_link">
     <xacro:dummy_inertial/>
     <visual>
       <origin xyz="0 0 0" rpy="0 0 0"/>
-      <geometry><box size="0.025 0.090 0.025"/></geometry>  <!-- RealSense D435-ish bar -->
+      <geometry><box size="0.010 0.025 0.024"/></geometry>  <!-- Monocular RPi Camera Module -->
       <material name="cam_grey"/>
     </visual>
   </link>

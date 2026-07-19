@@ -19,14 +19,14 @@ Surge/
 ├── scripts/                 ← save_map.sh (export) · gen_world.py (build worlds) · render_*.py (map PNGs)
 ├── maps/                    ← exported SLAM maps (cloud, mesh, trajectory, PNG previews) + README
 ├── CAD/                     ← Fusion 360 design (Drone_SLAM.f3z, S500-C1_ASM, Pixhawk 6C mini)
-├── PX4-Autopilot/           ← PX4 flight stack (v1.15.4) — SITL firmware + Gazebo plugins
+├── PX4-Autopilot/           ← PX4 flight stack (v1.15.4) — SITL firmware + Gazebo plugins (for simulation testing)
 └── ROS_2/                   ← colcon workspace
     └── src/
-        ├── drone_description/  URDF + RViz + TF (base_link → camera_link → optical)
-        ├── drone_sim/          PX4 SITL model s500_depth; worlds: slam_world, town_world; asset installer
+        ├── drone_description/  URDF + RViz + TF (base_link → camera_link → optical, adjusted for RPi 4 / Mono Cam)
+        ├── drone_sim/          (Sim Only) PX4 SITL model s500_depth; worlds: slam_world, town_world; asset installer
         ├── drone_control/      MAVROS + offboard_keyboard (teleop) · mapping_sweep · coverage_path (lawnmower)
-        ├── drone_slam/         RTAB-Map rgbd_odometry + rtabmap (IMU fusion + gravity leveling, loop closure)
-        └── drone_bringup/      top-level launch wiring it all together
+        ├── drone_slam/         RTAB-Map SLAM (RGBD/Monocular modes with IMU fusion + gravity leveling)
+        └── drone_bringup/      top-level launch wiring it all together (slam_sim.launch.py & slam_hardware.launch.py)
 ```
 
 ---
@@ -35,13 +35,14 @@ Surge/
 | Dependency | How it's provided | Notes |
 |------------|-------------------|-------|
 | Ubuntu 22.04 + ROS 2 Humble | system | base platform |
-| Gazebo Classic 11 + `gazebo_ros_pkgs` | apt | simulator (matches PX4 `gazebo-classic` target) |
+| Gazebo Classic 11 + `gazebo_ros_pkgs` | apt | simulator (matches PX4 `gazebo-classic` target) [Sim Only] |
 | `rtabmap_ros` | apt (`setup.sh deps`) | visual SLAM |
 | `mavros` + `mavros_extras` + geoids | apt (`setup.sh deps`) | PX4 ↔ ROS 2 bridge |
 | **`rmw_cyclonedds_cpp`** | apt (`setup.sh deps`) | **DDS middleware — MAVROS crashes on the default fastrtps** |
+| `v4l2_camera` | apt (`setup.sh deps`) | **Monocular camera driver for RPi camera** [Hardware Only] |
 | `teleop_twist_keyboard`, `xacro`, Nav2 | apt | control / utils |
 | Kernel UDP socket buffers raised | sysctl (`setup.sh buffers`) | CycloneDDS needs big buffers for camera frames |
-| **PX4-Autopilot v1.15.4** | **git checkout inside `Surge/`** | SITL firmware + Gazebo model plugins |
+| **PX4-Autopilot v1.15.4** | **git checkout inside `Surge/`** | SITL firmware + Gazebo model plugins [Sim Only] |
 
 > ROS packages (`rtabmap`, `mavros`, …) are installed system-wide via apt — that's how ROS 2
 > distributes binaries. The one heavy, version-pinned dependency we keep **in-tree** is
@@ -55,7 +56,7 @@ Surge/
 
 ---
 
-## Quick start
+## Simulation Quick Start
 ```bash
 # From a fresh machine (ROS 2 Humble already installed):
 git clone https://github.com/Luci-Manyu/Surge_Drone.git ~/Surge
@@ -94,6 +95,47 @@ and 2D occupancy grid grow live in RViz.
 
 > **Tip — start PX4 from the same bringup.** `slam_sim.launch.py start_px4:=true` will also
 > launch the PX4 sim, but keeping it in its own terminal is usually clearer for debugging.
+
+---
+
+## Hardware Setup & Quick Start
+
+For running on physical drone hardware (Pixhawk Mini, Raspberry Pi 4GB, Monocular RPi Camera, GPS):
+
+### 1. Installation on Raspberry Pi
+Instead of compiling simulation components, run the hardware-only installation on your Raspberry Pi to install the ROS 2 drivers and build the workspace:
+```bash
+cd ~/Surge
+./setup.sh all_hw
+```
+This is fast, lightweight, and bypasses the PX4 SITL toolchain build (saving ~7 GB and CPU cycles on the Pi 4).
+
+### 2. Connect Your Hardware
+* **Pixhawk Mini**: Connect the telemetry port (e.g. TELEM1 or TELEM2) to the Raspberry Pi GPIO hardware UART pins (`/dev/ttyAMA0` or `/dev/serial0` on the Pi GPIO header). Ensure the Pixhawk is configured for onboard companion computer communications (baud rate set to `921600` via parameter `SER_TEL1_BAUD` or similar).
+* **GPS**: Connected directly to the Pixhawk Mini UART/I2C ports.
+* **Camera**: Connect the Monocular RPi Camera via the camera ribbon cable interface (accessible as `/dev/video0`).
+* **VIO**: Run your monocular Visual Inertial Odometry node on the Raspberry Pi (subscribing to `/camera/image_raw` and `/mavros/imu/data`). The VIO node should publish its odometry estimates to `/mavros/odometry/out` to feed them into the Pixhawk EKF2 estimator.
+
+### 3. Launching
+Run the hardware bringup launcher on the Raspberry Pi:
+```bash
+source ~/Surge/ROS_2/source_env.sh
+ros2 launch drone_bringup slam_hardware.launch.py fcu_url:=/dev/ttyAMA0:921600
+```
+This launcher:
+1. Connects **MAVROS** to the Pixhawk over serial (`/dev/ttyAMA0:921600`).
+2. Starts the **`v4l2_camera`** driver for the monocular RPi camera (`/camera/image_raw`).
+3. Publishes the drone **URDF** model (configured with Raspberry Pi and Monocular Camera visuals).
+4. Runs **RTAB-Map** in monocular SLAM mode (`subscribe_depth:=false`, `approx_sync:=false`), subscribing to the fused pose from Pixhawk's EKF2 (`/mavros/local_position/odom`).
+
+### 4. Visualizing (Optional - on your GCS Laptop)
+Since the Raspberry Pi runs headless, you can visualize the SLAM process on a separate laptop connected to the same Wi-Fi network:
+1. Ensure both the Raspberry Pi and the laptop share the same `ROS_DOMAIN_ID=0`.
+2. Source your local ROS 2 workspace on the laptop and launch RViz:
+   ```bash
+   source ~/Surge/ROS_2/source_env.sh
+   ros2 launch drone_description description.launch.py rviz:=true use_sim_time:=false
+   ```
 
 ### Autonomous mapping (no keyboard)
 Instead of Terminal B's teleop, fly hands-free. Two options:
@@ -154,14 +196,22 @@ See [`maps/README.md`](maps/README.md).
 ## Architecture
 
 ### TF tree (the spine)
+
+#### Simulation Mode:
 ```
 map ──(rtabmap)──► odom ──(rgbd_odometry)──► base_link ──(rsp)──► camera_link ──(rsp)──► camera_depth_optical_frame
 ```
-- `rgbd_odometry` owns `odom → base_link` (visual odometry from the depth camera).
-- `rtabmap` owns `map → odom` (graph SLAM + loop closure).
+- `rgbd_odometry` publishes the `odom → base_link` TF (visual odometry from the depth camera).
+- `rtabmap` publishes the `map → odom` TF (graph SLAM).
 - **MAVROS TF for `odom→base_link` is disabled** so there's a single publisher per edge.
-- Camera frames mirror the real Intel RealSense driver, so the same SLAM config will work on
-  hardware later.
+
+#### Hardware Mode:
+```
+map ──(rtabmap)──► odom ──(Pixhawk EKF2)──► base_link ──(rsp)──► camera_link ──(rsp)──► camera_depth_optical_frame
+```
+- The physical **Pixhawk Mini** flight controller runs PX4's EKF2, which fuses the GPS, IMU, and external Monocular VIO estimates to compute the state. MAVROS publishes this fused estimate as the `odom → base_link` TF.
+- `rtabmap` publishes the `map → odom` TF (graph SLAM) using `/mavros/local_position/odom` as the odometry source.
+- Camera frames are identical (`camera_link` and `camera_depth_optical_frame`) so that the SLAM and description configurations remain unified and compatible.
 
 ### Key design decisions
 - **PX4 SITL flight stack** (realistic flight, sim GPS) over a kinematic shortcut.

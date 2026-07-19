@@ -28,6 +28,7 @@ install_deps() {
     ros-${ROS_DISTRO}-teleop-twist-keyboard \
     ros-${ROS_DISTRO}-gazebo-ros-pkgs \
     ros-${ROS_DISTRO}-rmw-cyclonedds-cpp \
+    ros-${ROS_DISTRO}-v4l2-camera \
     ros-${ROS_DISTRO}-xacro
   log "Fetching MAVROS GeographicLib datasets"
   sudo geographiclib-get-geoids egm96-5 || \
@@ -92,12 +93,13 @@ build_ws() {
 }
 
 case "${1:-all}" in
-  deps)   install_deps ;;
-  px4)    setup_px4 ;;
+  deps)    install_deps ;;
+  px4)     setup_px4 ;;
   gazebo)  ensure_gazebo_classic ;;
   buffers) ensure_socket_buffers ;;
   ws)      build_ws ;;
+  all_hw)  install_deps; ensure_socket_buffers; build_ws ;;
   # NOTE: gazebo-classic is restored AFTER px4 setup, because PX4's ubuntu.sh removes it.
-  all)    install_deps; setup_px4; ensure_gazebo_classic; ensure_socket_buffers; build_ws ;;
-  *)      echo "usage: $0 [all|deps|px4|gazebo|buffers|ws]"; exit 1 ;;
+  all)     install_deps; setup_px4; ensure_gazebo_classic; ensure_socket_buffers; build_ws ;;
+  *)       echo "usage: $0 [all|all_hw|deps|px4|gazebo|buffers|ws]"; exit 1 ;;
 esac

@@ -27,12 +27,20 @@ def generate_launch_description():
     delete_db = LaunchConfiguration("delete_db")
     rtabmap_viz = LaunchConfiguration("rtabmap_viz")
     database_path = LaunchConfiguration("database_path")
+    subscribe_depth = LaunchConfiguration("subscribe_depth")
+    subscribe_rgb = LaunchConfiguration("subscribe_rgb")
+    approx_sync = LaunchConfiguration("approx_sync")
+    odom_topic = LaunchConfiguration("odom_topic")
+    subscribe_odom_info = LaunchConfiguration("subscribe_odom_info")
+    grid_from_depth = LaunchConfiguration("grid_from_depth")
+    run_vo = LaunchConfiguration("run_vo")
 
     # Topic remaps shared by both nodes.
     remaps = [
         ("rgb/image", "/camera/image_raw"),
         ("rgb/camera_info", "/camera/camera_info"),
         ("depth/image", "/camera/depth/image_raw"),
+        ("odom", odom_topic),
     ]
 
     # rgbd_odometry can fuse an IMU to stay robust through fast motion / motion blur and to keep
@@ -44,9 +52,9 @@ def generate_launch_description():
     common = {
         "frame_id": "base_link",
         "use_sim_time": use_sim_time,
-        "subscribe_depth": True,
-        "subscribe_rgb": True,
-        "approx_sync": True,          # tolerate tiny stamp differences between rgb & depth
+        "subscribe_depth": subscribe_depth,
+        "subscribe_rgb": subscribe_rgb,
+        "approx_sync": approx_sync,          # tolerate tiny stamp differences between rgb & depth
         "approx_sync_max_interval": 0.02,
         # BEST_EFFORT (2) image subscriptions: rgbd_odometry/rtabmap process each frame slowly,
         # and as RELIABLE readers they made Gazebo's RELIABLE camera writer block on their ACKs
@@ -65,6 +73,7 @@ def generate_launch_description():
         package="rtabmap_odom", executable="rgbd_odometry", name="rgbd_odometry",
         namespace="rtabmap",
         output="screen",
+        condition=IfCondition(run_vo),
         parameters=[common | {
             "odom_frame_id": "odom",
             "publish_tf": True,             # rgbd_odometry OWNS odom -> base_link
@@ -91,7 +100,7 @@ def generate_launch_description():
         namespace="rtabmap",
         output="screen",
         parameters=[common | {
-            "subscribe_odom_info": True,
+            "subscribe_odom_info": subscribe_odom_info,
             "publish_tf": True,             # rtabmap OWNS map -> odom
             "database_path": database_path, # where the persistent .db map is written
             "Rtabmap/DetectionRate": "1.0",
@@ -116,8 +125,8 @@ def generate_launch_description():
             "RGBD/ProximityPathMaxNeighbors": "10",
             "RGBD/AngularUpdate": "0.05",         # add nodes on small rotations too (denser graph)
             "RGBD/LinearUpdate": "0.05",
-            # ---- finer occupancy grid + cloud projected from the downward depth camera ----
-            "Grid/FromDepth": "true",
+            # ---- occupancy grid settings ----
+            "Grid/FromDepth": grid_from_depth,
             "Grid/3D": "true",
             "Grid/CellSize": "0.03",              # was 0.05 -> finer, more detailed map
             "Grid/RangeMax": "6.0",
@@ -150,6 +159,13 @@ def generate_launch_description():
                                           "scripts/save_map.sh."),
         DeclareLaunchArgument("rtabmap_viz", default_value="false",
                               description="RTAB-Map's own GUI (separate from RViz)"),
+        DeclareLaunchArgument("subscribe_depth", default_value="true"),
+        DeclareLaunchArgument("subscribe_rgb", default_value="true"),
+        DeclareLaunchArgument("approx_sync", default_value="true"),
+        DeclareLaunchArgument("odom_topic", default_value="odom"),
+        DeclareLaunchArgument("subscribe_odom_info", default_value="true"),
+        DeclareLaunchArgument("grid_from_depth", default_value="true"),
+        DeclareLaunchArgument("run_vo", default_value="true"),
         rgbd_odometry,
         rtabmap,
         rtabmap_viz_node,
